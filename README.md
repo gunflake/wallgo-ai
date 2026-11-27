@@ -1,0 +1,63 @@
+# wallgo-ai
+
+벽바둑(Wall Go, 데블스플랜2)을 AlphaZero 방식으로 학습해서 **기보를 분석**하는 프로그램입니다.
+KataGo 분석 화면처럼 국면마다 승률, 예상 점수 차, 후보 수와 예상 진행, 영역 예측을 보여 주고,
+기보 전체를 분석해 승률 그래프와 실수·악수를 표시합니다.
+
+규칙과 설계는 [PLAN.md](PLAN.md)에 있습니다.
+
+## 설치
+
+```bash
+uv sync
+```
+
+## 실행
+
+분석 화면 (가장 최근 체크포인트 `runs/main/latest.pt`를 쓰고, 학습 중 새로 저장되면 자동으로 다시 읽습니다):
+
+```bash
+uv run python server.py
+```
+
+브라우저에서 <http://localhost:8000>을 엽니다. 체크포인트가 없으면 휴리스틱 엔진으로 분석합니다.
+
+학습 (중간에 멈춰도 같은 명령으로 이어서 학습합니다):
+
+```bash
+uv run python train.py --run main --hours 6
+```
+
+- 진행 로그: `runs/main/train.out`, 반복별 기록: `runs/main/log.jsonl`
+- 5번 반복마다 greedy 기준 AI와 대국한 결과가 로그에 남습니다.
+- 10번 반복마다 `runs/main/model_XXXXX.pt`로 따로 저장합니다.
+
+테스트:
+
+```bash
+uv run pytest
+```
+
+## 화면 사용법
+
+- 배치 단계: 빈 칸을 누르면 말을 놓습니다.
+- 이동 단계: 내 말 → 도착 칸(제자리면 같은 말을 한 번 더) → 주황색 변 중 벽을 세울 곳을 누릅니다.
+- 후보 수 표의 행에 마우스를 올리면 판 위에 그 수와 예상 진행이 표시되고, 누르면 그 수를 둡니다.
+- ←/→, Home/End로 기보를 오갑니다. 앞 수로 돌아가서 다른 수를 두면 그 뒤 기보는 지워집니다.
+- 기보 표기: 배치 `B2`, 이동 `B2-B4/U`(도착 칸의 U·R·D·L 변에 벽), 제자리 `B2/R`. 열 A~G, 아래 행이 1입니다.
+
+## 구조
+
+| 파일 | 역할 |
+| --- | --- |
+| `wallgo/engine.py` | 규칙 엔진, 수 번호(2597개), 대칭 변환, 기보 표기 |
+| `wallgo/mcts.py` | 평가 함수와 분리된 PUCT 탐색(가상 손실로 잎 노드를 묶어 평가) |
+| `wallgo/heuristic.py` | 보로노이 방식 기준 평가 함수, greedy 상대 |
+| `wallgo/players.py` | 대국용 플레이어와 대국장 |
+| `wallgo/features.py` | 신경망 입력 평면 18장 |
+| `wallgo/net.py` | ResNet(정책·승무패·점수·영역 머리) |
+| `wallgo/selfplay.py` | 여러 판 동시 자가 대국 |
+| `wallgo/inference.py` | 작업 프로세스의 평가 요청을 모아 GPU에서 계산하는 추론 서버 |
+| `wallgo/analysis.py` | 국면 분석, 기보 전체 분석 |
+| `train.py` | 학습 루프 |
+| `server.py`, `web/` | 분석 웹 화면 |

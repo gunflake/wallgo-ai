@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>벽바둑 기보 분석</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>벽바둑 기보 분석</h1>
+    <span id="engine-chip" class="chip">엔진 확인 중…</span>
+  </header>
+
+  <main class="layout">
+    <section class="board-col">
+      <div class="status-row">
+        <span class="turn"><span id="turn-dot" class="dot"></span><span id="turn-text"></span></span>
+        <span id="phase-text" class="muted"></span>
+        <span id="score-text" class="score"></span>
+      </div>
+      <svg id="board" viewBox="0 0 576 576" role="img" aria-label="벽바둑 판"></svg>
+      <div class="board-help muted" id="help-text"></div>
+      <div class="nav-row">
+        <button data-nav="first" title="처음 (Home)">⏮</button>
+        <button data-nav="prev" title="이전 (←)">◀</button>
+        <span id="ply-text" class="ply"></span>
+        <button data-nav="next" title="다음 (→)">▶</button>
+        <button data-nav="last" title="끝 (End)">⏭</button>
+        <button id="undo-btn" class="ghost" title="마지막 수 지우기">마지막 수 지우기</button>
+      </div>
+    </section>
+
+    <section class="side-col">
+      <div class="card">
+        <div class="card-head">
+          <h2>형세</h2>
+          <div class="controls">
+            <label class="toggle"><input type="checkbox" id="auto-analyze" checked> 자동 분석</label>
+            <label class="toggle"><input type="checkbox" id="show-ownership" checked> 영역 예측</label>
+            <select id="sims" title="탐색 횟수">
+              <option value="200">탐색 200</option>
+              <option value="800" selected>탐색 800</option>
+              <option value="3000">탐색 3000</option>
+            </select>
+            <button id="analyze-btn">분석</button>
+          </div>
+        </div>
+        <div class="winbar" id="winbar">
+          <div class="winbar-red" id="winbar-red"><span id="win-red"></span></div>
+          <div class="winbar-blue" id="winbar-blue"><span id="win-blue"></span></div>
+        </div>
+        <div class="eval-row">
+          <span id="score-lead" class="lead"></span>
+          <span id="analysis-state" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>후보 수</h2><span class="muted small">승률·점수는 둘 차례인 쪽 기준 · 행을 누르면 그 수를 둡니다</span></div>
+        <table class="cands">
+          <thead><tr><th>#</th><th>수</th><th>승률</th><th>점수</th><th>방문</th><th>예상 진행</th></tr></thead>
+          <tbody id="cand-body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>승률 그래프 <span class="muted small">(빨강 기준)</span></h2>
+          <div class="controls">
+            <select id="game-sims" title="수마다 탐색 횟수">
+              <option value="100">수마다 100</option>
+              <option value="300" selected>수마다 300</option>
+              <option value="1000">수마다 1000</option>
+            </select>
+            <button id="analyze-game-btn">기보 전체 분석</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg id="chart" viewBox="0 0 560 180" role="img" aria-label="수마다 빨강 승률"></svg>
+          <div id="chart-tip" class="tip" hidden></div>
+        </div>
+        <div id="game-summary" class="muted small"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>기보</h2><span class="muted small">?: 실수(승률 8%p 이상 손해) · ??: 악수(20%p 이상)</span></div>
+        <ol id="move-list" class="moves"></ol>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>기보 가져오기 · 내보내기</h2>
+          <div class="controls">
+            <select id="mode">
+              <option value="4stone">4-stone (방송 방식)</option>
+              <option value="empty">empty (8개 모두 배치)</option>
+            </select>
+            <button id="new-btn" class="ghost">새 판</button>
+          </div>
+        </div>
+        <textarea id="record" rows="6" spellcheck="false" placeholder="mode: 4stone&#10;1. D4&#10;2. A7&#10;3. G1&#10;4. D1&#10;5. D4-D5/U"></textarea>
+        <div class="controls end">
+          <span id="record-msg" class="muted small"></span>
+          <button id="export-btn" class="ghost">현재 기보 쓰기</button>
+          <button id="import-btn">가져오기</button>
+        </div>
+        <p class="muted small">표기: 배치 <code>B2</code>, 이동 <code>B2-B4/U</code>(도착 칸의 위 U·오른쪽 R·아래 D·왼쪽 L 변에 벽), 제자리 <code>B2/R</code>. 열 A~G, 아래 행이 1.</p>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
