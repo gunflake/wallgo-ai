@@ -620,6 +620,7 @@ dependencies = [
     { name = "numpy" },
     { name = "torch" },
     { name = "uvicorn" },
+    { name = "wallgo-core" },
 ]
 
 [package.dev-dependencies]
@@ -633,7 +634,19 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "torch", specifier = ">=2.5" },
     { name = "uvicorn", specifier = ">=0.32" },
+    { name = "wallgo-core", directory = "rust" },
 ]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.3" }]
+
+[[package]]
+name = "wallgo-core"
+version = "0.1.0"
+source = { directory = "rust" }
+dependencies = [
+    { name = "numpy" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "numpy", specifier = ">=2.0" }]

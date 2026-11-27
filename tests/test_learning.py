@@ -5,8 +5,8 @@ import torch
 
 from wallgo.engine import EMPTY, FOUR_STONE, NUM_ACTIONS, State
 from wallgo.features import encode, transform_actions, transform_planes
-from wallgo.net import NetEvaluator, WallGoNet
-from wallgo.selfplay import SelfPlayConfig, play_games
+from wallgo.net import WallGoNet
+from wallgo.selfplay import SelfPlayEngine, evaluate_vs_greedy
 
 
 def random_states(count, seed=0):
@@ -43,17 +43,32 @@ def test_policy_layout_matches_action_ids():
 
 def test_selfplay_produces_consistent_samples():
     torch.manual_seed(0)
-    evaluator = NetEvaluator(WallGoNet(16, 1))
-    cfg = SelfPlayConfig(simulations=12, concurrent_games=3, leaves_per_tree=4)
-    samples, records = play_games(evaluator, 3, cfg, seed=1)
-    assert len(records) == 3
-    assert len(samples) == sum(len(r[1]) for r in records)
+    model = WallGoNet(16, 1).eval()
+    engine = SelfPlayEngine("cpu", games=6, sims=12, seed=1, dtype=torch.float32)
+    samples, records = engine.play(model, 3)
+    assert len(records) >= 3
+    assert len(samples) == sum(len(r.actions) for r in records)
     for s in samples:
         assert abs(float(s.policy.astype(np.float32).sum()) - 1.0) < 1e-2
         assert s.value_class in (0, 1, 2)
         assert s.ownership.shape == (49,)
-    for mode, actions, winner, scores in records:
-        final = State.initial(mode)
-        for a in actions:
+    for r in records:
+        final = State.initial(r.mode)
+        for a in r.actions:
             final = final.play(a)
-        assert final.is_terminal() and final.winner() == winner and final.scores() == scores
+        assert final.is_terminal() and final.winner() == r.winner and final.scores() == r.scores
+    start = 0
+    for r in records:
+        state = State.initial(r.mode)
+        for a, s in zip(r.actions, samples[start:start + len(r.actions)]):
+            assert np.array_equal(s.planes.astype(np.float32), encode(state))
+            sign = 1.0 if s.player == 0 else -1.0
+            assert s.score == sign * (r.scores[0] - r.scores[1])
+            state = state.play(a)
+        start += len(r.actions)
+
+
+def test_eval_vs_greedy_counts_every_game():
+    torch.manual_seed(0)
+    res = evaluate_vs_greedy(WallGoNet(16, 1).eval(), "cpu", games=4, sims=8, seed=2)
+    assert res.games == 4

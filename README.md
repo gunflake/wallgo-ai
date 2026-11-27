@@ -12,6 +12,9 @@ KataGo 분석 화면처럼 국면마다 승률, 예상 점수 차, 후보 수와
 uv sync
 ```
 
+자가대국 핵심부는 Rust 확장(`rust/`)이라 Rust 툴체인(`cargo`)이 필요합니다. `uv sync`가 maturin으로 빌드해서 설치합니다.
+`rust/` 코드를 고친 뒤에는 `uv sync --reinstall-package wallgo-core`로 다시 빌드합니다.
+
 ## 실행
 
 분석 화면 (가장 최근 체크포인트 `runs/main/latest.pt`를 쓰고, 학습 중 새로 저장되면 자동으로 다시 읽습니다):
@@ -29,6 +32,7 @@ uv run python train.py --run main --hours 6
 ```
 
 - 진행 로그: `runs/main/train.out`, 반복별 기록: `runs/main/log.jsonl`
+- 자가대국은 Rust 실행기가 1024판을 동시에 두고, 추론은 MPS에서 fp16으로 합니다(`--games`, `--fp32-inference`).
 - 5번 반복마다 greedy 기준 AI와 대국한 결과가 로그에 남습니다.
 - 10번 반복마다 `runs/main/model_XXXXX.pt`로 따로 저장합니다.
 
@@ -56,8 +60,10 @@ uv run pytest
 | `wallgo/players.py` | 대국용 플레이어와 대국장 |
 | `wallgo/features.py` | 신경망 입력 평면 18장 |
 | `wallgo/net.py` | ResNet(정책·승무패·점수·영역 머리) |
-| `wallgo/selfplay.py` | 여러 판 동시 자가 대국 |
-| `wallgo/inference.py` | 작업 프로세스의 평가 요청을 모아 GPU에서 계산하는 추론 서버 |
+| `wallgo/selfplay.py` | Rust 실행기와 신경망 추론을 잇는 자가대국·greedy 평가 대국 |
+| `rust/src/engine.rs` | Python 엔진과 같은 규칙 엔진, 입력 특징 |
+| `rust/src/mcts.rs`, `rust/src/selfplay.rs` | 묶음 평가 MCTS, 여러 판 동시 실행기(rayon 병렬) |
+| `rust/src/lib.rs` | Python 연결(PyO3): `Runner`, 동일성 확인용 함수 |
 | `wallgo/analysis.py` | 국면 분석, 기보 전체 분석 |
 | `train.py` | 학습 루프 |
 | `server.py`, `web/` | 분석 웹 화면 |
