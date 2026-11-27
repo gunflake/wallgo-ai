@@ -6,7 +6,7 @@ import torch
 from wallgo.engine import EMPTY, FOUR_STONE, NUM_ACTIONS, State
 from wallgo.features import encode, transform_actions, transform_planes
 from wallgo.net import WallGoNet
-from wallgo.selfplay import SelfPlayEngine, evaluate_vs_greedy
+from wallgo.selfplay import SelfPlayEngine, evaluate_vs_greedy, evaluate_vs_model
 
 
 def random_states(count, seed=0):
@@ -72,3 +72,30 @@ def test_eval_vs_greedy_counts_every_game():
     torch.manual_seed(0)
     res = evaluate_vs_greedy(WallGoNet(16, 1).eval(), "cpu", games=4, sims=8, seed=2)
     assert res.games == 4
+
+
+def test_eval_vs_model_routes_each_side_to_its_network():
+    torch.manual_seed(0)
+    a, b = WallGoNet(16, 1).eval(), WallGoNet(16, 1).eval()
+    res = evaluate_vs_model(a, b, "cpu", games=4, sims=8, seed=2, dtype=torch.float32)
+    assert res.games == 4
+    import wallgo_core
+    runner = wallgo_core.Runner(games=1, sims=4, seed=0, eval_games=1, opening_random=2, versus_net=True)
+    seen = set()
+    while True:
+        planes = runner.collect()
+        if len(planes) == 0:
+            break
+        sides = runner.sides()
+        assert len(sides) == len(planes) and len(set(sides.tolist())) == 1
+        seen.update(sides.tolist())
+        n = len(planes)
+        runner.feed(np.zeros((n, NUM_ACTIONS), np.float32), np.zeros(n, np.float32), np.zeros(n, np.float32))
+    assert seen == {0, 1}
+
+
+def test_fit_elo_orders_by_results():
+    from league import fit_elo
+    results = {("a", "b"): {"score": 0.25, "games": 100}, ("a", "c"): {"score": 0.1, "games": 100}, ("b", "c"): {"score": 0.3, "games": 100}}
+    elo = fit_elo(["a", "b", "c"], results)
+    assert elo["a"] == 0 and elo["a"] < elo["b"] < elo["c"]

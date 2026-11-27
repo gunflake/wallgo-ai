@@ -8,7 +8,6 @@ import json
 import random
 import time
 from collections import deque
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +17,7 @@ import torch.nn.functional as F
 from wallgo.engine import NUM_ACTIONS, format_record, spatial_transform
 from wallgo.features import transform_actions, transform_planes
 from wallgo.net import SCORE_SCALE, WallGoNet, load_model, save_checkpoint
-from wallgo.selfplay import SelfPlayEngine, evaluate_vs_greedy
+from wallgo.selfplay import SelfPlayEngine, evaluate_vs_model
 
 
 def make_batch(buffer, batch_size: int, rng: random.Random):
@@ -69,17 +68,19 @@ def parse_args():
     p.add_argument("--run", default="main")
     p.add_argument("--hours", type=float, default=4.0, help="이 시간이 지나면 현재 반복을 마치고 멈춘다")
     p.add_argument("--iterations", type=int, default=100000)
-    p.add_argument("--games-per-iter", type=int, default=384)
-    p.add_argument("--sims", type=int, default=100)
+    p.add_argument("--games-per-iter", type=int, default=2000)
+    p.add_argument("--sims", type=int, default=200)
     p.add_argument("--games", type=int, default=1024, help="동시에 두는 판 수")
     p.add_argument("--channels", type=int, default=64)
     p.add_argument("--blocks", type=int, default=6)
-    p.add_argument("--batch", type=int, default=256)
-    p.add_argument("--reuse", type=float, default=4.0, help="새 표본 하나당 학습에 쓰는 횟수")
-    p.add_argument("--buffer", type=int, default=300_000)
+    p.add_argument("--batch", type=int, default=1024)
+    p.add_argument("--steps", type=int, default=500, help="반복마다 경사 하강 횟수")
+    p.add_argument("--buffer", type=int, default=500_000)
     p.add_argument("--lr", type=float, default=1e-3)
-    p.add_argument("--eval-every", type=int, default=5)
-    p.add_argument("--eval-games", type=int, default=48)
+    p.add_argument("--eval-every", type=int, default=1)
+    p.add_argument("--eval-gap", type=int, default=3, help="몇 반복 전 체크포인트와 대국할지")
+    p.add_argument("--eval-games", type=int, default=100)
+    p.add_argument("--save-every", type=int, default=1, help="몇 반복마다 model_XXXXX.pt를 따로 남길지")
     p.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     p.add_argument("--fp32-inference", action="store_true", help="자가대국 추론을 fp16 대신 fp32로 한다")
     return p.parse_args()
@@ -99,12 +100,18 @@ def load_or_create(args, latest: Path):
     return model, optimizer, 0
 
 
+def previous_checkpoint(run_dir: Path, max_iteration: int) -> Path | None:
+    """max_iteration 이하에서 가장 최근에 따로 저장한 체크포인트."""
+    found = [p for p in run_dir.glob("model_*.pt") if int(p.stem.split("_")[1]) <= max_iteration]
+    return max(found, key=lambda p: int(p.stem.split("_")[1]), default=None)
+
+
 def write_log(run_dir: Path, log: dict) -> None:
     with open(run_dir / "log.jsonl", "a") as f:
         f.write(json.dumps(log, ensure_ascii=False) + "\n")
     losses = log["losses"]
-    ev = log.get("eval_vs_greedy")
-    ev_text = f" | greedy 상대 {ev['wins']}승 {ev['draws']}무 {ev['losses']}패 (평균 {ev['margin'] / ev['games']:+.1f}칸)" if ev else ""
+    ev = log.get("eval")
+    ev_text = f" | 반복 {ev['rival']} 상대 {ev['wins']}승 {ev['draws']}무 {ev['losses']}패 승점 {ev['score']:.0%} (Elo {ev['elo']:+.0f})" if ev else ""
     print(
         f"[{log['iteration']:4d}] 대국 {log['games']} 표본 {log['samples']} 버퍼 {log['buffer']} 평균 {log['avg_plies']:.1f}수 "
         f"빨강승 {log['red_win_share']:.0%} | 손실 p {losses['policy']:.3f} v {losses['value']:.3f} s {losses['score']:.3f} o {losses['own']:.3f} "
@@ -135,12 +142,12 @@ def main():
         buffer.extend(new_samples)
         t_play = time.time() - t0
 
-        steps = max(1, int(len(new_samples) * args.reuse / args.batch))
+        steps = args.steps
         losses = train_steps(model, optimizer, buffer, steps, min(args.batch, len(buffer)), args.device, rng)
         t_train = time.time() - t0 - t_play
 
         save_checkpoint(latest, model, {"iteration": iteration, "optimizer": optimizer.state_dict()})
-        if iteration % 10 == 0:
+        if iteration % args.save_every == 0:
             save_checkpoint(run_dir / f"model_{iteration:05d}.pt", model, {"iteration": iteration})
         with open(run_dir / "games" / f"iter_{iteration:05d}.txt", "w") as f:
             for r in records[:4]:
@@ -161,9 +168,12 @@ def main():
             "red_win_share": float(np.mean([r.winner == 0 for r in records])),
             "draw_share": float(np.mean([r.winner is None for r in records])),
         }
-        if iteration % args.eval_every == 0:
-            res = evaluate_vs_greedy(model, args.device, args.eval_games, args.sims, seed=iteration)
-            log["eval_vs_greedy"] = {**asdict(res), "games": res.games, "score": (res.wins + 0.5 * res.draws) / res.games}
+        rival_path = previous_checkpoint(run_dir, iteration - args.eval_gap)
+        if iteration % args.eval_every == 0 and rival_path is not None:
+            t1 = time.time()
+            rival, rival_ckpt = load_model(rival_path, args.device)
+            res = evaluate_vs_model(copy.deepcopy(model).eval().to(dtype), rival.to(dtype), args.device, args.eval_games, args.sims, seed=iteration, dtype=dtype)
+            log["eval"] = {**res.as_dict(), "rival": rival_ckpt["iteration"], "time": round(time.time() - t1, 1)}
         write_log(run_dir, log)
 
 

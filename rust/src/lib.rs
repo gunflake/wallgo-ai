@@ -87,7 +87,7 @@ struct Runner {
 #[pymethods]
 impl Runner {
     #[new]
-    #[pyo3(signature = (games=512, sims=100, leaves=4, temperature_plies=10, empty_ratio=0.3, c_puct=1.5, fpu_reduction=0.2, noise=0.25, seed=0, eval_games=0, opening_random=0))]
+    #[pyo3(signature = (games=512, sims=100, leaves=4, temperature_plies=10, empty_ratio=0.3, c_puct=1.5, fpu_reduction=0.2, noise=0.25, seed=0, eval_games=0, opening_random=0, versus_net=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         games: usize,
@@ -101,8 +101,9 @@ impl Runner {
         seed: u64,
         eval_games: usize,
         opening_random: usize,
+        versus_net: bool,
     ) -> Runner {
-        let cfg = Config { games, sims, leaves, temperature_plies, empty_ratio, c_puct, fpu_reduction, noise, seed, eval_games, opening_random };
+        let cfg = Config { games, sims, leaves, temperature_plies, empty_ratio, c_puct, fpu_reduction, noise, seed, eval_games, opening_random, versus_net };
         Runner { inner: CoreRunner::new(cfg) }
     }
 
@@ -126,6 +127,11 @@ impl Runner {
     /// 지난번 이후 끝난 판 목록.
     fn take_finished<'py>(&mut self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.inner.take_finished().into_iter().map(|f| finished_dict(py, f)).collect()
+    }
+
+    /// 지난 collect의 국면마다 둘 차례인 쪽. versus_net 평가 대국에서 0은 평가 대상, 1은 상대 신경망이다.
+    fn sides<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
+        PyArray1::from_slice(py, self.inner.sides())
     }
 
     #[getter]

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import numpy as np
 import torch
 import wallgo_core
 
-from .engine import EMPTY, FOUR_STONE, RED
+from .engine import EMPTY, FOUR_STONE, NUM_ACTIONS, RED
 from .net import SCORE_SCALE
 
 
@@ -113,17 +114,21 @@ class EvalResult:
     def games(self) -> int:
         return self.wins + self.draws + self.losses
 
+    @property
+    def score(self) -> float:
+        return (self.wins + 0.5 * self.draws) / max(self.games, 1)
 
-def evaluate_vs_greedy(model, device: str, games: int, sims: int, seed: int = 0, dtype: torch.dtype = torch.float32) -> EvalResult:
-    """신경망 MCTS가 greedy 기준 AI와 색과 모드를 번갈아 games판 둔 결과(신경망 기준)."""
-    runner = wallgo_core.Runner(games=games, sims=sims, seed=seed, eval_games=games, opening_random=2)
-    finished = []
-    while True:
-        planes = runner.collect()
-        finished.extend(runner.take_finished())
-        if len(planes) == 0:
-            break
-        runner.feed(*infer(model, planes, device, dtype))
+    @property
+    def elo(self) -> float:
+        """승점으로 환산한 Elo 차이(전승·전패는 ±800으로 자른다)."""
+        p = min(max(self.score, 0.01), 0.99)
+        return -400.0 * math.log10(1.0 / p - 1.0)
+
+    def as_dict(self) -> dict:
+        return {**asdict(self), "games": self.games, "score": self.score, "elo": round(self.elo, 1)}
+
+
+def _tally(finished: list[dict]) -> EvalResult:
     result = EvalResult()
     for g in finished:
         red_total, blue_total = g["totals"]
@@ -136,3 +141,37 @@ def evaluate_vs_greedy(model, device: str, games: int, sims: int, seed: int = 0,
         else:
             result.losses += 1
     return result
+
+
+def evaluate_vs_greedy(model, device: str, games: int, sims: int, seed: int = 0, dtype: torch.dtype = torch.float32) -> EvalResult:
+    """신경망 MCTS가 greedy 기준 AI와 색과 모드를 번갈아 games판 둔 결과(신경망 기준)."""
+    runner = wallgo_core.Runner(games=games, sims=sims, seed=seed, eval_games=games, opening_random=2)
+    finished = []
+    while True:
+        planes = runner.collect()
+        finished.extend(runner.take_finished())
+        if len(planes) == 0:
+            break
+        runner.feed(*infer(model, planes, device, dtype))
+    return _tally(finished)
+
+
+def evaluate_vs_model(model, rival, device: str, games: int, sims: int, seed: int = 0, dtype: torch.dtype = torch.float16) -> EvalResult:
+    """두 신경망이 같은 탐색 횟수로 색과 모드를 번갈아 games판 둔 결과(model 기준). 처음 두 수는 무작위로 둔다."""
+    runner = wallgo_core.Runner(games=games, sims=sims, seed=seed, eval_games=games, opening_random=2, versus_net=True)
+    finished = []
+    while True:
+        planes = runner.collect()
+        finished.extend(runner.take_finished())
+        if len(planes) == 0:
+            break
+        sides = runner.sides()
+        logits = np.empty((len(planes), NUM_ACTIONS), dtype=np.float32)
+        values = np.empty(len(planes), dtype=np.float32)
+        scores = np.empty(len(planes), dtype=np.float32)
+        for side, net in ((0, model), (1, rival)):
+            idx = np.flatnonzero(sides == side)
+            if len(idx):
+                logits[idx], values[idx], scores[idx] = infer(net, planes[idx], device, dtype)
+        runner.feed(logits, values, scores)
+    return _tally(finished)

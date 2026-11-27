@@ -28,13 +28,20 @@ uv run python server.py
 학습 (중간에 멈춰도 같은 명령으로 이어서 학습합니다):
 
 ```bash
-uv run python train.py --run main --hours 6
+uv run python train.py --run main --hours 4
 ```
 
 - 진행 로그: `runs/main/train.out`, 반복별 기록: `runs/main/log.jsonl`
 - 자가대국은 Rust 실행기가 1024판을 동시에 두고, 추론은 MPS에서 fp16으로 합니다(`--games`, `--fp32-inference`).
-- 5번 반복마다 greedy 기준 AI와 대국한 결과가 로그에 남습니다.
-- 10번 반복마다 `runs/main/model_XXXXX.pt`로 따로 저장합니다.
+- 반복 1번 = 자가대국 2000판(수마다 탐색 200회) + 학습 500스텝(배치 1024)입니다(WallZero 논문 설정).
+- 반복마다 3반복 전 체크포인트와 100판을 두고 승점과 Elo 차를 로그에 남깁니다.
+- 반복마다 `runs/main/model_XXXXX.pt`로 따로 저장합니다.
+
+체크포인트 리그전 (반복 번호를 여러 개 주면 모든 쌍을 붙이고 Elo를 계산합니다, `0`은 latest):
+
+```bash
+uv run python league.py --iters 100 150 200 0 --games 100 --sims 200
+```
 
 테스트:
 
@@ -60,10 +67,11 @@ uv run pytest
 | `wallgo/players.py` | 대국용 플레이어와 대국장 |
 | `wallgo/features.py` | 신경망 입력 평면 18장 |
 | `wallgo/net.py` | ResNet(정책·승무패·점수·영역 머리) |
-| `wallgo/selfplay.py` | Rust 실행기와 신경망 추론을 잇는 자가대국·greedy 평가 대국 |
+| `wallgo/selfplay.py` | Rust 실행기와 신경망 추론을 잇는 자가대국, 신경망끼리·greedy 평가 대국 |
 | `rust/src/engine.rs` | Python 엔진과 같은 규칙 엔진, 입력 특징 |
 | `rust/src/mcts.rs`, `rust/src/selfplay.rs` | 묶음 평가 MCTS, 여러 판 동시 실행기(rayon 병렬) |
 | `rust/src/lib.rs` | Python 연결(PyO3): `Runner`, 동일성 확인용 함수 |
 | `wallgo/analysis.py` | 국면 분석, 기보 전체 분석 |
 | `train.py` | 학습 루프 |
+| `league.py` | 체크포인트끼리 리그전, Elo 계산 |
 | `server.py`, `web/` | 분석 웹 화면 |

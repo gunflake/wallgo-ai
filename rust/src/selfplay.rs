@@ -21,6 +21,7 @@ pub struct Config {
     pub seed: u64,
     pub eval_games: usize,
     pub opening_random: usize,
+    pub versus_net: bool,
 }
 
 /// 끝난 한 판. 표본의 정책은 (수 번호, 방문 비율)을 이어 붙이고 offsets로 나눈다.
@@ -60,6 +61,7 @@ pub struct Runner {
     games: Vec<Game>,
     started: usize,
     offsets: Vec<usize>,
+    sides: Vec<u8>,
     finished: Vec<Finished>,
 }
 
@@ -110,7 +112,7 @@ impl Game {
                 self.play(cfg, action);
                 continue;
             }
-            if !self.net_to_move() {
+            if !self.net_to_move() && !cfg.versus_net {
                 let action = greedy_action(&self.tree.root().state, &mut self.rng, &mut self.legal);
                 self.play(cfg, action);
                 continue;
@@ -134,6 +136,11 @@ impl Game {
 
     fn play(&mut self, cfg: &Config, action: u16) {
         self.actions.push(action);
+        if cfg.versus_net {
+            let state = self.tree.root().state.play(action as usize);
+            self.tree.reset(state);
+            return;
+        }
         self.tree.advance(action);
         if self.tree.root().expanded && !self.tree.root().terminal {
             self.begin_search(cfg);
@@ -257,7 +264,7 @@ impl Runner {
     pub fn new(cfg: Config) -> Runner {
         let count = if cfg.eval_games > 0 { cfg.games.min(cfg.eval_games) } else { cfg.games };
         let games = (0..count).map(|i| Game::new(&cfg, i, cfg.seed.wrapping_mul(1_000_003).wrapping_add(i as u64))).collect();
-        Runner { cfg, games, started: count, offsets: vec![0], finished: Vec::new() }
+        Runner { cfg, games, started: count, offsets: vec![0], sides: Vec::new(), finished: Vec::new() }
     }
 
     /// 모든 판을 다음 평가 요청까지 진행하고, 요청 국면의 입력 평면을 이어 붙여 돌려준다.
@@ -267,8 +274,11 @@ impl Runner {
         self.replace_finished(&alive);
         self.offsets.clear();
         self.offsets.push(0);
+        self.sides.clear();
         for g in &self.games {
             self.offsets.push(self.offsets.last().unwrap() + g.pending.len());
+            let side = if g.net_to_move() { 0 } else { 1 };
+            self.sides.extend(std::iter::repeat_n(side, g.pending.len()));
         }
         let total = *self.offsets.last().unwrap();
         let mut planes = vec![0f32; total * PLANE_SIZE];
@@ -320,6 +330,11 @@ impl Runner {
 
     pub fn take_finished(&mut self) -> Vec<Finished> {
         std::mem::take(&mut self.finished)
+    }
+
+    /// 지난 collect의 국면마다 둘 차례인 쪽(0 평가 대상 신경망, 1 상대 신경망).
+    pub fn sides(&self) -> &[u8] {
+        &self.sides
     }
 
     pub fn active(&self) -> usize {
