@@ -39,6 +39,11 @@ function cellXY(name) {
   return [MARGIN + c * CELL, MARGIN + r * CELL];
 }
 
+function cellCenter(name) {
+  const [x, y] = cellXY(name);
+  return [x + CELL / 2, y + CELL / 2];
+}
+
 function parseMove(text) {
   if (!text.includes("/")) return { kind: "setup", dst: text };
   const [move, dir] = text.split("/");
@@ -225,18 +230,27 @@ function renderBoard() {
   }
 
   for (const color of ["red", "blue"]) {
-    for (const name of s[color]) {
-      const [x, y] = cellXY(name);
-      const g = el("g", { "data-cell": name }, svg);
-      el("circle", { cx: x + CELL / 2, cy: y + CELL / 2 + 2, r: 24, fill: "rgba(0,0,0,.18)" }, g);
-      el("circle", { cx: x + CELL / 2, cy: y + CELL / 2, r: 24, fill: COLOR[color], stroke: "#fff", "stroke-width": 2 }, g);
-      if (last && last.dst === name) el("circle", { cx: x + CELL / 2, cy: y + CELL / 2, r: 7, fill: "#fff", "fill-opacity": 0.9 }, g);
-    }
+    for (const name of s[color]) drawStone(svg, name, color, last);
+  }
+  if (last && last.kind === "move" && last.src !== last.dst) {
+    const [gx, gy] = cellCenter(last.src);
+    el("circle", { cx: gx, cy: gy, r: 20, fill: "none", stroke: "#a39d8e", "stroke-width": 2, "stroke-dasharray": "4 4" }, svg);
+    drawArrow(svg, last.src, last.dst, "#d4a72c", 3, 0.9, 27);
   }
 
-  drawCandidates(svg);
+  drawSourceMarks(svg, drawCandidates(svg));
+  const hovered = candidateList()[view.hoverCandidate];
+  if (hovered) drawPV(svg, hovered);
   drawSelection(svg);
   drawHitAreas(svg);
+}
+
+function drawStone(svg, name, color, last) {
+  const [cx, cy] = cellCenter(name);
+  const g = el("g", { "data-cell": name }, svg);
+  el("circle", { cx, cy: cy + 2, r: 24, fill: "rgba(0,0,0,.18)" }, g);
+  el("circle", { cx, cy, r: 24, fill: COLOR[color], stroke: "#fff", "stroke-width": 2 }, g);
+  if (last && last.dst === name) el("circle", { cx, cy, r: 7, fill: "#fff", "fill-opacity": 0.9 }, g);
 }
 
 function candidateList() {
@@ -244,11 +258,23 @@ function candidateList() {
   return view.analysis.candidates.slice(0, 5);
 }
 
-function drawArrow(svg, src, dst, color, width) {
+function drawArrow(svg, src, dst, color, width, opacity, tipGap = 6) {
   if (src === dst) return;
-  const [sx, sy] = cellXY(src);
-  const [dx, dy] = cellXY(dst);
-  el("line", { x1: sx + CELL / 2, y1: sy + CELL / 2, x2: dx + CELL / 2, y2: dy + CELL / 2, stroke: color, "stroke-width": width, "stroke-linecap": "round", "stroke-opacity": 0.75, "stroke-dasharray": "2 7" }, svg);
+  const [sx, sy] = cellCenter(src);
+  const [dx, dy] = cellCenter(dst);
+  const len = Math.hypot(dx - sx, dy - sy);
+  const ux = (dx - sx) / len;
+  const uy = (dy - sy) / len;
+  const tipX = dx - ux * tipGap;
+  const tipY = dy - uy * tipGap;
+  const baseX = tipX - ux * 13;
+  const baseY = tipY - uy * 13;
+  el("line", { x1: sx + ux * 25, y1: sy + uy * 25, x2: baseX, y2: baseY, stroke: color, "stroke-width": width, "stroke-linecap": "round", "stroke-opacity": opacity }, svg);
+  el("polygon", { points: `${tipX},${tipY} ${baseX - uy * 8},${baseY + ux * 8} ${baseX + uy * 8},${baseY - ux * 8}`, fill: color, "fill-opacity": opacity }, svg);
+}
+
+function rankColor(rank) {
+  return rank === 0 ? "var(--accent)" : "#6b6960";
 }
 
 function drawCandidates(svg) {
@@ -256,17 +282,24 @@ function drawCandidates(svg) {
   const hover = view.hoverCandidate;
   const shown = hover !== null ? [cands[hover]].filter(Boolean) : cands;
   const usedEdges = {};
+  const sources = {};
+  [...shown].reverse().forEach((cand) => {
+    const rank = cands.indexOf(cand);
+    const mv = parseMove(cand.move);
+    if (mv.kind !== "move") return;
+    drawArrow(svg, mv.src, mv.dst, rankColor(rank), rank === 0 ? 4 : 3, rank === 0 || hover !== null ? 0.9 : 0.5);
+  });
   shown.forEach((cand) => {
     const rank = cands.indexOf(cand);
     const mv = parseMove(cand.move);
-    const color = rank === 0 ? "var(--accent)" : "#6b6960";
+    const color = rankColor(rank);
     if (mv.kind === "setup") {
       const [x, y] = cellXY(mv.dst);
       el("circle", { cx: x + CELL / 2, cy: y + CELL / 2, r: 20, fill: "none", stroke: color, "stroke-width": 3, "stroke-dasharray": "5 4" }, svg);
       badge(svg, x + CELL / 2, y + CELL / 2, rank, cand, color);
       return;
     }
-    if (rank === 0 || hover !== null) drawArrow(svg, mv.src, mv.dst, color, 3);
+    (sources[mv.src] = sources[mv.src] || []).push(rank);
     const [x1, y1, x2, y2] = edgeOf(mv.dst, mv.dir);
     el("line", { x1, y1, x2, y2, stroke: color, "stroke-width": 7, "stroke-linecap": "round", "stroke-opacity": 0.55 }, svg);
     const key = `${x1},${y1},${x2},${y2}`;
@@ -276,7 +309,22 @@ function drawCandidates(svg) {
     const my = (y1 + y2) / 2 * 0.9 + (cy + CELL / 2) * 0.1;
     badge(svg, mx, my, rank, cand, color);
   });
-  if (hover !== null && cands[hover]) drawPV(svg, cands[hover]);
+  return sources;
+}
+
+function drawSourceMarks(svg, sources) {
+  for (const [src, ranks] of Object.entries(sources)) {
+    const [cx, cy] = cellCenter(src);
+    const ordered = [...new Set(ranks)].sort((a, b) => a - b);
+    el("circle", { cx, cy, r: 29, fill: "none", stroke: rankColor(ordered[0]), "stroke-width": 3, "stroke-dasharray": "6 4" }, svg);
+    ordered.forEach((rank, i) => {
+      const bx = cx - 22 + i * 17;
+      const by = cy - 24;
+      el("circle", { cx: bx, cy: by, r: 9, fill: rankColor(rank), stroke: "#fff", "stroke-width": 2 }, svg);
+      const t = el("text", { x: bx, y: by + 4, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#fff" }, svg);
+      t.textContent = rank + 1;
+    });
+  }
 }
 
 function badge(svg, x, y, rank, cand, color) {
