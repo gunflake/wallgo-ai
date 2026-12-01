@@ -95,6 +95,39 @@ body.playing .play-setup, body.playing .analysis-only, body.playing #undo-btn { 
 body.playing .play-card { border-color: var(--accent); }
 #play-msg.thinking { color: var(--accent); font-weight: 600; }
 #play-msg.result { color: var(--text-primary); font-weight: 600; font-size: 14px; }
+#play-msg { margin-top: 6px; }
+.play-clock { align-items: center; gap: 12px; }
+.clock-text { min-width: 64px; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.clock-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-0); border: 1px solid var(--border); overflow: hidden; }
+#clock-fill { height: 100%; background: var(--accent); transition: width .2s linear; }
+.play-clock.low .clock-text { color: var(--red); }
+.play-clock.low #clock-fill { background: var(--red); }
+.play-clock.idle .clock-text { color: var(--text-muted); font-size: 15px; font-weight: 600; }
+
+body { -webkit-tap-highlight-color: transparent; }
+#board, button, select, .moves li { touch-action: manipulation; }
+
+@media (max-width: 980px) {
+  .layout { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  .board-col, .side-col { display: contents; }
+  .board-col > * { order: 1; }
+  .side-col > .card { order: 2; }
+  .side-col > .play-card { order: 0; }
+}
+
+@media (max-width: 600px) {
+  .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
+  .topbar h1 { font-size: 16px; }
+  .status-row { flex-wrap: wrap; gap: 2px 12px; font-size: 14px; }
+  .score { margin-left: 0; width: 100%; font-size: 12px; }
+  .card { padding: 12px; }
+  button, select { min-height: 40px; font-size: 16px; }
+  .play-setup, .play-live { margin-left: 0; width: 100%; }
+  .play-setup select { flex: 1 1 40%; }
+  .play-setup button, .play-live button { flex: 1; }
+  .nav-row button[data-nav] { flex: 1; }
+  .nav-row .ghost { font-size: 14px; }
+}
 
 textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical; }
 code { background: var(--surface-0); padding: 1px 4px; border-radius: 4px; }

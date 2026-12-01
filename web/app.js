@@ -3,6 +3,8 @@
 const SIZE = 7;
 const CELL = 72;
 const MARGIN = 36;
+const BOARD_PX = MARGIN * 2 + SIZE * CELL;
+const TURN_SECONDS = 60;
 const DIRS = { U: [-1, 0], R: [0, 1], D: [1, 0], L: [0, -1] };
 const SVG_NS = "http://www.w3.org/2000/svg";
 const COLOR = { red: "#d9363e", blue: "#2f5fd0" };
@@ -20,7 +22,7 @@ const view = {
   requestId: 0,
   timer: null,
 };
-const play = { active: false, human: "red", sims: 1600, token: 0 };
+const play = { active: false, human: "red", sims: 1600, token: 0, clock: null, clockPly: -1, deadline: 0, legal: [], notice: "" };
 
 const $ = (id) => document.getElementById(id);
 
@@ -121,6 +123,7 @@ async function runAnalysis() {
 }
 
 function playMove(move) {
+  stopClock();
   game.moves = game.moves.slice(0, game.ply);
   game.moves.push(move);
   game.ply = game.moves.length;
@@ -165,7 +168,7 @@ function renderStatus() {
     : s.inSetup
       ? "빈 칸을 눌러 말을 놓으세요."
       : view.selection?.dst
-        ? "벽을 세울 변을 누르세요."
+        ? "벽을 세울 변을 누르세요. 칸 안에서 변 쪽을 눌러도 됩니다."
         : view.selection
           ? "도착 칸을 누르세요(제자리면 같은 말을 다시 누름)."
           : `${NAME[s.toMove]} 말을 눌러 움직이세요.`;
@@ -329,15 +332,38 @@ function drawHitAreas(svg) {
   const sel = view.selection;
   if (!sel?.dst) return;
   const options = legalMoves().filter((m) => m.kind === "move" && m.src === sel.src && m.dst === sel.dst);
+  const [dx, dy] = cellXY(sel.dst);
+  const cellHit = el("rect", { x: dx, y: dy, width: CELL, height: CELL, fill: "transparent", style: "cursor:pointer" }, layer);
+  cellHit.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    playMove(moveText(nearestWall(options, boardPoint(ev))));
+  });
   for (const opt of options) {
     const [x1, y1, x2, y2] = edgeOf(opt.dst, opt.dir);
     el("line", { x1, y1, x2, y2, stroke: "#f2a516", "stroke-width": 9, "stroke-linecap": "round", "stroke-opacity": 0.9 }, layer);
-    const hit = el("line", { x1, y1, x2, y2, stroke: "transparent", "stroke-width": 28, style: "cursor:pointer" }, layer);
+    const hit = el("line", { x1, y1, x2, y2, stroke: "transparent", "stroke-width": 36, style: "cursor:pointer" }, layer);
     hit.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      playMove(opt.src === opt.dst ? `${opt.src}/${opt.dir}` : `${opt.src}-${opt.dst}/${opt.dir}`);
+      playMove(moveText(opt));
     });
   }
+}
+
+function moveText(mv) {
+  return mv.src === mv.dst ? `${mv.src}/${mv.dir}` : `${mv.src}-${mv.dst}/${mv.dir}`;
+}
+
+function boardPoint(ev) {
+  const rect = $("board").getBoundingClientRect();
+  return [((ev.clientX - rect.left) / rect.width) * BOARD_PX, ((ev.clientY - rect.top) / rect.height) * BOARD_PX];
+}
+
+function nearestWall(options, [px, py]) {
+  const dist = (opt) => {
+    const [x1, y1, x2, y2] = edgeOf(opt.dst, opt.dir);
+    return Math.hypot((x1 + x2) / 2 - px, (y1 + y2) / 2 - py);
+  };
+  return options.reduce((best, opt) => (dist(opt) < dist(best) ? opt : best));
 }
 
 function onCellClick(name) {
@@ -573,21 +599,68 @@ function startPlay() {
 function stopPlay() {
   play.active = false;
   play.token++;
+  play.notice = "";
+  stopClock();
   document.body.classList.remove("playing");
 }
 
 function onPlayTurn() {
   const s = view.state;
   if (s.terminal) return finishPlay(s);
-  if (game.ply !== game.moves.length) return setPlayMsg("지난 수를 보는 중입니다. ⏭를 누르면 이어서 둡니다.");
-  if (s.toMove === play.human) return setPlayMsg(`내 차례(${NAME[play.human]})입니다.`);
-  aiMove();
+  if (game.ply !== game.moves.length) return setPlayMsg("지난 수를 보는 중입니다. ⏭를 누르면 이어서 둡니다. 시간은 계속 흐릅니다.");
+  if (s.toMove !== play.human) return aiMove();
+  startClock(s.legal);
+  setPlayMsg(`${play.notice}내 차례(${NAME[play.human]})입니다. ${TURN_SECONDS}초 안에 두세요.`);
+  play.notice = "";
+}
+
+function startClock(legal) {
+  if (play.clockPly === game.moves.length) return;
+  stopClock();
+  play.clockPly = game.moves.length;
+  play.legal = legal;
+  play.deadline = Date.now() + TURN_SECONDS * 1000;
+  play.clock = setInterval(tickClock, 200);
+  tickClock();
+}
+
+function stopClock() {
+  clearInterval(play.clock);
+  play.clock = null;
+  play.clockPly = -1;
+  renderClock(null);
+}
+
+function tickClock() {
+  const left = Math.max(0, play.deadline - Date.now()) / 1000;
+  renderClock(left);
+  if (left <= 0) timeoutMove();
+}
+
+function renderClock(left) {
+  const box = $("play-clock");
+  box.classList.toggle("idle", left === null);
+  box.classList.toggle("low", left !== null && left <= 10);
+  $("clock-text").textContent = left === null ? "AI 차례" : `${Math.ceil(left)}초`;
+  $("clock-fill").style.width = `${left === null ? 0 : (left / TURN_SECONDS) * 100}%`;
+}
+
+function timeoutMove() {
+  const sel = game.ply === game.moves.length ? view.selection : null;
+  const pool = play.legal.filter((text) => {
+    const mv = parseMove(text);
+    return !sel || (mv.src === sel.src && (!sel.dst || mv.dst === sel.dst));
+  });
+  const move = pool[Math.floor(Math.random() * pool.length)];
+  play.notice = `시간이 지나 ${move}를 대신 두었습니다. `;
+  game.ply = game.moves.length;
+  playMove(move);
 }
 
 async function aiMove() {
   const token = ++play.token;
   const moves = currentMoves();
-  setPlayMsg(`AI가 생각 중… (탐색 ${play.sims})`, "thinking");
+  setPlayMsg(`${play.notice}AI가 생각 중… (탐색 ${play.sims})`, "thinking");
   try {
     const result = await api("/api/analyze", { mode: game.mode, moves, simulations: play.sims });
     if (token !== play.token || game.moves.length !== moves.length || game.ply !== moves.length) return;
@@ -606,6 +679,8 @@ function finishPlay(s) {
 
 function undoPlay() {
   play.token++;
+  play.notice = "";
+  stopClock();
   do game.moves.pop();
   while (game.moves.length && moverGuess(game.moves.length) !== play.human);
   game.ply = game.moves.length;

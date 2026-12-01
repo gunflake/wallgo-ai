@@ -56,7 +56,11 @@
             <button id="play-stop" class="ghost">그만두기</button>
           </div>
         </div>
-        <div id="play-msg" class="muted small">대국 중에는 승률과 후보 수를 숨기고, 끝나면 다시 보여 줍니다.</div>
+        <div id="play-clock" class="play-clock play-live idle">
+          <span id="clock-text" class="clock-text"></span>
+          <div class="clock-bar"><div id="clock-fill"></div></div>
+        </div>
+        <div id="play-msg" class="muted small">내 차례마다 60초 안에 둬야 하고, 넘기면 무작위 수를 대신 둡니다. 대국 중에는 승률과 후보 수를 숨깁니다.</div>
       </div>
 
       <div class="card analysis-only">
