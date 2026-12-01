@@ -89,5 +89,12 @@ table.cands { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .moves li.current .mark { color: var(--surface-1); }
 .moves .delta { margin-left: auto; font-size: 11px; color: var(--text-muted); }
 
+.play-live { display: none; }
+body.playing .play-live { display: flex; }
+body.playing .play-setup, body.playing .analysis-only, body.playing #undo-btn { display: none; }
+body.playing .play-card { border-color: var(--accent); }
+#play-msg.thinking { color: var(--accent); font-weight: 600; }
+#play-msg.result { color: var(--text-primary); font-weight: 600; font-size: 14px; }
+
 textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical; }
 code { background: var(--surface-0); padding: 1px 4px; border-radius: 4px; }

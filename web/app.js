@@ -20,6 +20,7 @@ const view = {
   requestId: 0,
   timer: null,
 };
+const play = { active: false, human: "red", sims: 1600, token: 0 };
 
 const $ = (id) => document.getElementById(id);
 
@@ -91,7 +92,8 @@ async function refresh() {
   view.state = state;
   if (view.analysisPly !== ply) view.analysis = null;
   renderAll();
-  if ($("auto-analyze").checked) scheduleAnalysis(150);
+  if (play.active) onPlayTurn();
+  else if ($("auto-analyze").checked) scheduleAnalysis(150);
 }
 
 function scheduleAnalysis(delay) {
@@ -100,14 +102,14 @@ function scheduleAnalysis(delay) {
 }
 
 async function runAnalysis() {
-  if (!view.state) return;
+  if (!view.state || play.active) return;
   const id = ++view.requestId;
   const ply = game.ply;
   const simulations = Number($("sims").value);
   $("analysis-state").textContent = `분석 중… (탐색 ${simulations})`;
   try {
     const result = await api("/api/analyze", { mode: game.mode, moves: currentMoves(), simulations });
-    if (id !== view.requestId || ply !== game.ply) return;
+    if (id !== view.requestId || ply !== game.ply || play.active) return;
     view.analysis = result;
     view.analysisPly = ply;
     view.graph[ply] = { ply, redWinrate: result.redWinrate, redScore: result.redScore, toMove: result.state.toMove, source: "position" };
@@ -340,6 +342,7 @@ function drawHitAreas(svg) {
 
 function onCellClick(name) {
   const s = view.state;
+  if (play.active && (s.toMove !== play.human || game.ply !== game.moves.length)) return;
   const moves = legalMoves();
   if (s.inSetup) {
     if (moves.some((m) => m.dst === name)) playMove(name);
@@ -549,6 +552,72 @@ function newGame() {
   refresh();
 }
 
+function setPlayMsg(text, kind) {
+  const msg = $("play-msg");
+  msg.textContent = text;
+  msg.className = `small ${kind || "muted"}`;
+}
+
+function startPlay() {
+  clearTimeout(view.timer);
+  view.requestId++;
+  play.active = true;
+  play.human = $("play-color").value;
+  play.sims = Number($("play-sims").value);
+  play.token++;
+  $("mode").value = $("play-mode").value;
+  document.body.classList.add("playing");
+  newGame();
+}
+
+function stopPlay() {
+  play.active = false;
+  play.token++;
+  document.body.classList.remove("playing");
+}
+
+function onPlayTurn() {
+  const s = view.state;
+  if (s.terminal) return finishPlay(s);
+  if (game.ply !== game.moves.length) return setPlayMsg("지난 수를 보는 중입니다. ⏭를 누르면 이어서 둡니다.");
+  if (s.toMove === play.human) return setPlayMsg(`내 차례(${NAME[play.human]})입니다.`);
+  aiMove();
+}
+
+async function aiMove() {
+  const token = ++play.token;
+  const moves = currentMoves();
+  setPlayMsg(`AI가 생각 중… (탐색 ${play.sims})`, "thinking");
+  try {
+    const result = await api("/api/analyze", { mode: game.mode, moves, simulations: play.sims });
+    if (token !== play.token || game.moves.length !== moves.length || game.ply !== moves.length) return;
+    playMove(result.candidates[0].move);
+  } catch (err) {
+    if (token === play.token) setPlayMsg(`AI 수를 받지 못했습니다: ${err.message}`);
+  }
+}
+
+function finishPlay(s) {
+  stopPlay();
+  const text = !s.winner ? "무승부입니다." : s.winner === play.human ? "내가 이겼습니다!" : "AI가 이겼습니다.";
+  setPlayMsg(`${text} 빨강 ${s.scores.red} : ${s.scores.blue} 파랑 · 기보 전체 분석으로 복기해 보세요.`, "result");
+  renderAll();
+}
+
+function undoPlay() {
+  play.token++;
+  do game.moves.pop();
+  while (game.moves.length && moverGuess(game.moves.length) !== play.human);
+  game.ply = game.moves.length;
+  refresh();
+}
+
+function quitPlay() {
+  stopPlay();
+  setPlayMsg("대결을 그만두었습니다. 지금 국면부터 분석할 수 있습니다.");
+  if ($("auto-analyze").checked) scheduleAnalysis(0);
+}
+
 async function loadEngineInfo() {
   try {
     const info = await api("/api/info");
@@ -578,6 +647,9 @@ function bind() {
   $("import-btn").addEventListener("click", importRecord);
   $("export-btn").addEventListener("click", exportRecord);
   $("new-btn").addEventListener("click", newGame);
+  $("play-start").addEventListener("click", startPlay);
+  $("play-undo").addEventListener("click", undoPlay);
+  $("play-stop").addEventListener("click", quitPlay);
   document.addEventListener("keydown", (ev) => {
     if (ev.target.tagName === "TEXTAREA" || ev.target.tagName === "INPUT") return;
     if (ev.key === "ArrowLeft") goTo(game.ply - 1);

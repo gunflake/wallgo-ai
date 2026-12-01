@@ -32,7 +32,34 @@
     </section>
 
     <section class="side-col">
-      <div class="card">
+      <div class="card play-card">
+        <div class="card-head">
+          <h2>AI와 대결</h2>
+          <div class="controls play-setup">
+            <select id="play-mode" title="시작 방식">
+              <option value="4stone">4-stone</option>
+              <option value="empty">empty</option>
+            </select>
+            <select id="play-color" title="내 색">
+              <option value="red">내가 빨강(선)</option>
+              <option value="blue">내가 파랑(후)</option>
+            </select>
+            <select id="play-sims" title="AI 세기">
+              <option value="100">AI 탐색 100</option>
+              <option value="400">AI 탐색 400</option>
+              <option value="1600" selected>AI 탐색 1600</option>
+            </select>
+            <button id="play-start">대결 시작</button>
+          </div>
+          <div class="controls play-live">
+            <button id="play-undo" class="ghost">무르기</button>
+            <button id="play-stop" class="ghost">그만두기</button>
+          </div>
+        </div>
+        <div id="play-msg" class="muted small">대국 중에는 승률과 후보 수를 숨기고, 끝나면 다시 보여 줍니다.</div>
+      </div>
+
+      <div class="card analysis-only">
         <div class="card-head">
           <h2>형세</h2>
           <div class="controls">
@@ -56,7 +83,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card analysis-only">
         <div class="card-head"><h2>후보 수</h2><span class="muted small">승률·점수는 둘 차례인 쪽 기준 · 행을 누르면 그 수를 둡니다</span></div>
         <table class="cands">
           <thead><tr><th>#</th><th>수</th><th>승률</th><th>점수</th><th>방문</th><th>예상 진행</th></tr></thead>
@@ -64,7 +91,7 @@
         </table>
       </div>
 
-      <div class="card">
+      <div class="card analysis-only">
         <div class="card-head">
           <h2>승률 그래프 <span class="muted small">(빨강 기준)</span></h2>
           <div class="controls">
@@ -88,7 +115,7 @@
         <ol id="move-list" class="moves"></ol>
       </div>
 
-      <div class="card">
+      <div class="card analysis-only">
         <div class="card-head">
           <h2>기보 가져오기 · 내보내기</h2>
           <div class="controls">
